@@ -65,9 +65,5 @@ public class EquipeServiceImpl implements IEquipeService {
         equipe.getProjets().add(projet);
         return equipeRepository.save(equipe);
     }
-    // BONUS SonarQube : bug volontaire (NullPointerException)
-    public int bugVolontaire() {
-        String texte = null;
-        return texte.length();
-    }
+    
 }
