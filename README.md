@@ -227,3 +227,4 @@ pipeline {
 ## 👤 Auteur
 
 **ESPRIT — UP ASI**  test webhook
+Pipeline CI/CD + SonarQube + JaCoCo
