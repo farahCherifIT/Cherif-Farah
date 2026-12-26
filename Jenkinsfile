@@ -10,6 +10,10 @@ pipeline {
         LOCAL_IMAGE  = 'backend-app:latest'
         REMOTE_IMAGE = 'farahcherif16/backend-app:latest'
         NETWORK      = 'devops-net'
+
+        SPRING_DATASOURCE_URL      = 'jdbc:mysql://localhost:3307/test_db?createDatabaseIfNotExist=true'
+        SPRING_DATASOURCE_USERNAME = 'root'
+        SPRING_DATASOURCE_PASSWORD = 'root'
     }
 
     stages {
@@ -19,6 +23,66 @@ pipeline {
                 git branch: 'main',
                     url: 'https://github.com/farahCherifIT/Cherif-Farah.git',
                     credentialsId: 'github-creds'
+            }
+        }
+
+        stage('Deploy MySQL') {
+            steps {
+                sh '''
+                    docker network create $NETWORK || true
+
+                    if [ -z "$(docker ps -aq -f name=^mysql$)" ]; then
+                        docker run -d --name mysql --network $NETWORK \
+                            -e MYSQL_ROOT_PASSWORD=root \
+                            -e MYSQL_DATABASE=test_db \
+                            -p 3307:3306 \
+                            mysql:8.0
+                    else
+                        docker start mysql || true
+                    fi
+
+                    echo "Waiting for MySQL..."
+                    for i in $(seq 1 30); do
+                        if docker exec mysql mysqladmin ping -h localhost -proot --silent; then
+                            echo "MySQL is ready"; break
+                        fi
+                        sleep 3
+                    done
+                '''
+            }
+        }
+
+        stage('Build') {
+            steps {
+                dir('backend') {
+                    sh 'mvn clean compile'
+                }
+            }
+        }
+
+        stage('Tests') {
+            steps {
+                dir('backend') {
+                    sh 'mvn test'
+                }
+            }
+        }
+
+        stage('SonarQube') {
+            steps {
+                dir('backend') {
+                    withSonarQubeEnv('SonarQube') {
+                        sh 'mvn org.sonarsource.scanner.maven:sonar-maven-plugin:3.11.0.3922:sonar'
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
             }
         }
 
@@ -50,28 +114,19 @@ pipeline {
             }
         }
 
-        stage('Deploy MySQL') {
+        stage('Push Other Images') {
             steps {
                 sh '''
-                    docker network create $NETWORK || true
+                    docker build -t farahcherif16/frontend-app:latest ./frontend
+                    docker push farahcherif16/frontend-app:latest
 
-                    if [ -z "$(docker ps -aq -f name=^mysql$)" ]; then
-                        docker run -d --name mysql --network $NETWORK \
-                            -e MYSQL_ROOT_PASSWORD=root \
-                            -e MYSQL_DATABASE=test_db \
-                            -p 3307:3306 \
-                            mysql:8.0
-                    else
-                        docker start mysql || true
-                    fi
+                    docker pull mysql:8.0
+                    docker tag mysql:8.0 farahcherif16/mysql:8.0
+                    docker push farahcherif16/mysql:8.0
 
-                    echo "Waiting for MySQL..."
-                    for i in $(seq 1 30); do
-                        if docker exec mysql mysqladmin ping -h localhost -proot --silent; then
-                            echo "MySQL is ready"; break
-                        fi
-                        sleep 3
-                    done
+                    docker pull sonarqube:lts-community
+                    docker tag sonarqube:lts-community farahcherif16/sonarqube:lts-community
+                    docker push farahcherif16/sonarqube:lts-community
                 '''
             }
         }
