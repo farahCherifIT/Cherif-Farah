@@ -149,6 +149,21 @@ pipeline {
             }
         }
 
+        stage('Deploy frontend-app') {
+            steps {
+                sh '''
+                    docker stop frontend-app || true
+                    docker rm frontend-app || true
+
+                    docker pull farahcherif16/frontend-app:latest
+
+                    docker run -d --name frontend-app --network $NETWORK \
+                        -p 4200:80 \
+                        farahcherif16/frontend-app:latest
+                '''
+            }
+        }
+
         stage('Verification') {
             steps {
                 sh '''
