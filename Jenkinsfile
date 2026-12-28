@@ -131,35 +131,28 @@ pipeline {
             }
         }
 
-        stage('Deploy backend-app') {
+        stage('Deploy to Kubernetes') {
             steps {
                 sh '''
-                    docker stop backend-app || true
-                    docker rm backend-app || true
+                    BACKEND=farahcherif16/backend-app:$BUILD_NUMBER
+                    FRONTEND=farahcherif16/frontend-app:$BUILD_NUMBER
 
-                    docker pull $REMOTE_IMAGE
+                    docker tag farahcherif16/backend-app:latest $BACKEND
+                    docker tag farahcherif16/frontend-app:latest $FRONTEND
+                    docker push $BACKEND
+                    docker push $FRONTEND
 
-                    docker run -d --name backend-app --network $NETWORK \
-                        -p 8081:8080 \
-                        -e SPRING_DATASOURCE_URL="jdbc:mysql://mysql:3306/test_db?createDatabaseIfNotExist=true" \
-                        -e SPRING_DATASOURCE_USERNAME=root \
-                        -e SPRING_DATASOURCE_PASSWORD=root \
-                        $REMOTE_IMAGE
-                '''
-            }
-        }
+                    kubectl apply -f k8s-app/namespace.yaml
+                    kubectl apply -f k8s-app/mysql/
+                    kubectl rollout status deployment/mysql -n devops --timeout=300s
 
-        stage('Deploy frontend-app') {
-            steps {
-                sh '''
-                    docker stop frontend-app || true
-                    docker rm frontend-app || true
+                    kubectl apply -f k8s-app/backend/configmap.yaml -f k8s-app/backend/service.yaml
+                    sed "s#image: spring-backend:1.0#image: $BACKEND#" k8s-app/backend/deployment.yaml | kubectl apply -f -
+                    kubectl rollout status deployment/spring-backend -n devops --timeout=300s
 
-                    docker pull farahcherif16/frontend-app:latest
-
-                    docker run -d --name frontend-app --network $NETWORK \
-                        -p 4200:80 \
-                        farahcherif16/frontend-app:latest
+                    kubectl apply -f k8s-app/frontend/service.yaml
+                    sed "s#image: angular-frontend:1.0#image: $FRONTEND#" k8s-app/frontend/deployment.yaml | kubectl apply -f -
+                    kubectl rollout status deployment/frontend -n devops --timeout=600s
                 '''
             }
         }
@@ -167,9 +160,8 @@ pipeline {
         stage('Verification') {
             steps {
                 sh '''
-                    sleep 30
-                    docker ps
-                    docker logs backend-app
+                    kubectl get all -n devops -o wide
+                    kubectl logs deployment/spring-backend -n devops --tail=20
                 '''
             }
         }
